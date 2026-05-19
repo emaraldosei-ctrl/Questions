@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Neuro Quickfire CSV Quiz</title>
+<style>
+    body {
+        font-family: Arial, sans-serif;
+        background: #f4f6f8;
+        margin: 0;
+        padding: 30px;
+        text-align: center;
+    }
+
+    .card {
+        background: white;
+        max-width: 820px;
+        margin: 0 auto;
+        padding: 28px;
+        border-radius: 14px;
+        box-shadow: 0 4px 14px rgba(0,0,0,0.12);
+    }
+
+    h1 {
+        margin-top: 0;
+    }
+
+    select, input {
+        padding: 12px;
+        font-size: 16px;
+        margin: 8px;
+    }
+
+    button {
+        padding: 14px 22px;
+        margin: 10px;
+        font-size: 18px;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+    }
+
+    .true-btn {
+        background: #d7f5dc;
+    }
+
+    .false-btn {
+        background: #f9d7d7;
+    }
+
+    .start-btn, .next-btn {
+        background: #e2e8f0;
+    }
+
+    #question {
+        font-size: 25px;
+        margin: 28px 0;
+        line-height: 1.35;
+    }
+
+    #feedback {
+        font-size: 20px;
+        margin: 20px;
+        min-height: 70px;
+    }
+
+    #progress {
+        margin-top: 10px;
+        color: #555;
+    }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 20px;
+    }
+
+    th, td {
+        border-bottom: 1px solid #ddd;
+        padding: 8px;
+        text-align: left;
+    }
+
+    .small {
+        color: #666;
+        font-size: 14px;
+    }
+
+    .hidden {
+        display: none;
+    }
+</style>
+</head>
+
+<body>
+<div class="card">
+    <h1>🧠 Neuro Quickfire</h1>
+
+    <div id="setup">
+        <p>This quiz automatically loads questions from <strong>questions.csv</strong>.</p>
+        <p class="small">Keep the CSV in the same folder as this HTML file when hosted.</p>
+
+        <label for="categorySelect">Choose category:</label>
+        <select id="categorySelect"></select>
+
+        <br>
+
+        <label for="playerName">Name:</label>
+        <input id="playerName" placeholder="Enter name">
+
+        <br>
+
+        <button class="start-btn" onclick="startQuiz()">Start Quiz</button>
+
+        <p id="loadStatus" class="small"></p>
+    </div>
+
+    <div id="quiz" class="hidden">
+        <div id="progress"></div>
+        <div id="question"></div>
+
+        <button class="true-btn" onclick="answerQuestion(true)">TRUE</button>
+        <button class="false-btn" onclick="answerQuestion(false)">FALSE</button>
+
+        <div id="feedback"></div>
+    </div>
+
+    <div id="finish" class="hidden"></div>
+</div>
+
+<script>
+let allQuestions = [];
+let quizQuestions = [];
+let currentIndex = 0;
+let score = 0;
+let selectedCategory = "";
+let playerName = "";
+
+// Automatically load the CSV file from the same folder
+fetch("https://docs.google.com/spreadsheets/d/e/2PACX-1vQnuBXa96zhAtU50TihH9n8pjQSn81H_Hxw1n-NvG3_ho0rpTTk94GSnUa3K_q-vtDy2sjyXZ_ToDxv/pub?output=csv")
+    .then(response => {
+        if (!response.ok) {
+            throw new Error("Could not load questions.csv");
+        }
+        return response.text();
+    })
+    .then(csvText => {
+        allQuestions = parseCSV(csvText);
+        populateCategories();
+        document.getElementById("loadStatus").innerHTML =
+            "✅ Loaded " + allQuestions.length + " questions from CSV.";
+    })
+    .catch(error => {
+        document.getElementById("loadStatus").innerHTML =
+            "❌ Could not load questions.csv. If testing locally, run through a local server rather than double-clicking the HTML file.";
+        console.error(error);
+    });
+
+function parseCSV(text) {
+    const rows = [];
+    let row = [];
+    let current = "";
+    let insideQuotes = false;
+
+    for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        const nextChar = text[i + 1];
+
+        if (char === '"' && insideQuotes && nextChar === '"') {
+            current += '"';
+            i++;
+        } else if (char === '"') {
+            insideQuotes = !insideQuotes;
+        } else if (char === "," && !insideQuotes) {
+            row.push(current);
+            current = "";
+        } else if ((char === "\n" || char === "\r") && !insideQuotes) {
+            if (current !== "" || row.length > 0) {
+                row.push(current);
+                rows.push(row);
+                row = [];
+                current = "";
+            }
+            if (char === "\r" && nextChar === "\n") {
+                i++;
+            }
+        } else {
+            current += char;
+        }
+    }
+
+    if (current !== "" || row.length > 0) {
+        row.push(current);
+        rows.push(row);
+    }
+
+    const headers = rows.shift().map(h => h.trim());
+
+    return rows
+        .filter(r => r.length > 1)
+        .map(r => {
+            let obj = {};
+            headers.forEach((h, i) => {
+                obj[h] = (r[i] || "").trim();
+            });
+            return obj;
+        })
+        .filter(q => q.Category && q.QuestionGroup && q.Question && q.Answer);
+}
+
+function populateCategories() {
+    const select = document.getElementById("categorySelect");
+    const categories = [...new Set(allQuestions.map(q => q.Category.trim()))].sort();
+
+    select.innerHTML = "";
+
+    categories.forEach(cat => {
+        const option = document.createElement("option");
+        option.value = cat;
+        option.textContent = cat;
+        select.appendChild(option);
+    });
+}
+
+function startQuiz() {
+    selectedCategory = document.getElementById("categorySelect").value;
+    playerName = document.getElementById("playerName").value.trim() || "Anonymous";
+
+    let categoryQuestions = allQuestions.filter(q =>
+        q.Category.trim().toUpperCase() === selectedCategory.trim().toUpperCase()
+    );
+
+    let grouped = {};
+
+    categoryQuestions.forEach(q => {
+        let groupKey = q.QuestionGroup.trim();
+        if (!grouped[groupKey]) {
+            grouped[groupKey] = [];
+        }
+        grouped[groupKey].push(q);
+    });
+
+    let oneFromEachGroup = Object.values(grouped).map(group => {
+        return group[Math.floor(Math.random() * group.length)];
+    });
+
+    quizQuestions = shuffle(oneFromEachGroup).slice(0, 20);
+
+    if (quizQuestions.length === 0) {
+        alert("No questions found for this category.");
+        return;
+    }
+
+    currentIndex = 0;
+    score = 0;
+
+    document.getElementById("setup").classList.add("hidden");
+    document.getElementById("quiz").classList.remove("hidden");
+    document.getElementById("finish").classList.add("hidden");
+
+    showQuestion();
+}
+
+function showQuestion() {
+    if (currentIndex >= quizQuestions.length) {
+        finishQuiz();
+        return;
+    }
+
+    let q = quizQuestions[currentIndex];
+
+    document.getElementById("progress").innerHTML =
+        "Question " + (currentIndex + 1) + " of " + quizQuestions.length +
+        " | Score: " + score;
+
+    document.getElementById("question").innerHTML = q.Question;
+    document.getElementById("feedback").innerHTML = "";
+}
+
+function answerQuestion(choice) {
+    let q = quizQuestions[currentIndex];
+    let correctAnswer = q.Answer.trim().toUpperCase() === "TRUE";
+
+    if (choice === correctAnswer) {
+        score++;
+        document.getElementById("feedback").innerHTML =
+            "✅ Correct<br><span class='small'>" + q.Explanation + "</span>";
+    } else {
+        document.getElementById("feedback").innerHTML =
+            "❌ Incorrect<br><span class='small'>" + q.Explanation + "</span>";
+    }
+
+    currentIndex++;
+
+    setTimeout(showQuestion, 1700);
+}
+
+function finishQuiz() {
+    document.getElementById("quiz").classList.add("hidden");
+
+    let percent = Math.round((score / quizQuestions.length) * 100);
+    let passed = percent >= 80;
+    let code = passed ? generateUnlockCode(selectedCategory, percent) : "No code - score below 80%";
+
+    saveScore(playerName, selectedCategory, score, quizQuestions.length, percent);
+
+    let finishHTML =
+        "<h2>Finished</h2>" +
+        "<h3>" + playerName + ": " + score + "/" + quizQuestions.length + " (" + percent + "%)</h3>" +
+        "<p><strong>" + (passed ? "✅ Passed" : "❌ Not passed yet") + "</strong></p>" +
+        "<p>Unlock code: <strong>" + code + "</strong></p>" +
+        "<button class='start-btn' onclick='location.reload()'>Play Again</button>" +
+        renderLeaderboard();
+
+    document.getElementById("finish").innerHTML = finishHTML;
+    document.getElementById("finish").classList.remove("hidden");
+}
+
+function generateUnlockCode(category, percent) {
+    let rank = "B";
+    if (percent >= 100) rank = "G";
+    else if (percent >= 90) rank = "S";
+
+    return category.toUpperCase() + "-" + rank + "-" + new Date().getFullYear();
+}
+
+function saveScore(name, category, score, total, percent) {
+    let scores = JSON.parse(localStorage.getItem("neuroQuizScores") || "[]");
+
+    scores.push({
+        name: name,
+        category: category,
+        score: score,
+        total: total,
+        percent: percent,
+        date: new Date().toLocaleString()
+    });
+
+    scores.sort((a, b) => b.percent - a.percent || b.score - a.score);
+    scores = scores.slice(0, 20);
+
+    localStorage.setItem("neuroQuizScores", JSON.stringify(scores));
+}
+
+function renderLeaderboard() {
+    let scores = JSON.parse(localStorage.getItem("neuroQuizScores") || "[]");
+
+    if (scores.length === 0) {
+        return "";
+    }
+
+    let html =
+        "<h2>Leaderboard</h2>" +
+        "<table>" +
+        "<tr><th>Name</th><th>Category</th><th>Score</th><th>%</th><th>Date</th></tr>";
+
+    scores.forEach(s => {
+        html += "<tr>" +
+            "<td>" + s.name + "</td>" +
+            "<td>" + s.category + "</td>" +
+            "<td>" + s.score + "/" + s.total + "</td>" +
+            "<td>" + s.percent + "%</td>" +
+            "<td>" + s.date + "</td>" +
+            "</tr>";
+    });
+
+    html += "</table>";
+    return html;
+}
+
+function shuffle(array) {
+    let copy = [...array];
+
+    for (let i = copy.length - 1; i > 0; i--) {
+        let j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+
+    return copy;
+}
+</script>
+</body>
+</html>
